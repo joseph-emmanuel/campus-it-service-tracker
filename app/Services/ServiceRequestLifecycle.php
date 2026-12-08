@@ -81,9 +81,7 @@ class ServiceRequestLifecycle
             ]);
         }
 
-        $isOwner = $serviceRequest->requester_id === $user->id;
-
-        if (! in_array($user->role, $rule['roles'], true) || ($user->isRequester() && ! $isOwner)) {
+        if (! $this->canPerform($rule, $serviceRequest, $user)) {
             throw new AuthorizationException("You are not allowed to move this request from {$from->label()} to {$to->label()}.");
         }
 
@@ -120,5 +118,65 @@ class ServiceRequestLifecycle
         });
 
         return $serviceRequest->refresh();
+    }
+
+    /**
+     * The transitions this user may make from the request's current state,
+     * so the UI only offers valid actions. The server still checks every action.
+     *
+     * @return list<array{value: string, label: string, requires_note: bool}>
+     */
+    public function availableTransitions(ServiceRequest $serviceRequest, User $user): array
+    {
+        $available = [];
+
+        foreach (self::TRANSITIONS[$serviceRequest->state->value] as $to => $rule) {
+            if ($this->canPerform($rule, $serviceRequest, $user)) {
+                $available[] = [
+                    'value' => $to,
+                    'label' => RequestState::from($to)->label(),
+                    'requires_note' => $rule['missingNoteError'] !== null,
+                ];
+            }
+        }
+
+        return $available;
+    }
+
+    /**
+     * Assign an open request to the given agent. This does not change the
+     * state, so no history entry is written.
+     *
+     * @throws AuthorizationException when the user is not an agent
+     * @throws ValidationException when the request is closed
+     */
+    public function assign(ServiceRequest $serviceRequest, User $agent): ServiceRequest
+    {
+        if (! $agent->isAgent()) {
+            throw new AuthorizationException('Only agents can be assigned to requests.');
+        }
+
+        if ($serviceRequest->state === RequestState::Closed) {
+            throw ValidationException::withMessages(['state' => 'Closed requests are final and cannot be changed.']);
+        }
+
+        $serviceRequest->assigned_agent_id = $agent->id;
+        $serviceRequest->save();
+
+        return $serviceRequest;
+    }
+
+    /**
+     * Whether this user's role is allowed by the rule. Requesters may only act on their own requests.
+     *
+     * @param  array{roles: list<UserRole>, missingNoteError: string|null}  $rule
+     */
+    private function canPerform(array $rule, ServiceRequest $serviceRequest, User $user): bool
+    {
+        if (! in_array($user->role, $rule['roles'], true)) {
+            return false;
+        }
+
+        return $user->isAgent() || $serviceRequest->requester_id === $user->id;
     }
 }

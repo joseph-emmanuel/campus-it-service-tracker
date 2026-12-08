@@ -6,6 +6,7 @@ use App\Enums\RequestCategory;
 use App\Enums\RequestPriority;
 use App\Enums\RequestState;
 use App\Http\Requests\StoreServiceRequestRequest;
+use App\Http\Requests\TransitionServiceRequestRequest;
 use App\Http\Resources\ServiceRequestResource;
 use App\Models\ServiceRequest;
 use App\Services\ServiceRequestLifecycle;
@@ -71,15 +72,51 @@ class ServiceRequestController extends Controller
     /**
      * Show one request with its history.
      */
-    public function show(ServiceRequest $serviceRequest): Response
+    public function show(Request $request, ServiceRequest $serviceRequest, ServiceRequestLifecycle $lifecycle): Response
     {
         Gate::authorize('view', $serviceRequest);
 
         $serviceRequest->load(['requester', 'assignedAgent', 'histories.changedBy']);
+        $user = $request->user();
 
         return Inertia::render('service-requests/show', [
             'serviceRequest' => ServiceRequestResource::make($serviceRequest),
+            'availableTransitions' => $lifecycle->availableTransitions($serviceRequest, $user),
+            'canAssignToSelf' => $user->isAgent()
+                && $serviceRequest->state !== RequestState::Closed
+                && $serviceRequest->assigned_agent_id !== $user->id,
         ]);
+    }
+
+    /**
+     * Move a request to a new state. The lifecycle service enforces the rules.
+     */
+    public function transition(TransitionServiceRequestRequest $request, ServiceRequest $serviceRequest, ServiceRequestLifecycle $lifecycle): RedirectResponse
+    {
+        $lifecycle->transition(
+            $serviceRequest,
+            $request->user(),
+            $request->enum('state', RequestState::class),
+            $request->string('note')->value(),
+        );
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Request moved to {$serviceRequest->state->label()}."]);
+
+        return to_route('requests.show', $serviceRequest);
+    }
+
+    /**
+     * Assign the request to the signed-in agent.
+     */
+    public function assign(Request $request, ServiceRequest $serviceRequest, ServiceRequestLifecycle $lifecycle): RedirectResponse
+    {
+        Gate::authorize('view', $serviceRequest);
+
+        $lifecycle->assign($serviceRequest, $request->user());
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Request assigned to you.']);
+
+        return to_route('requests.show', $serviceRequest);
     }
 
     /**

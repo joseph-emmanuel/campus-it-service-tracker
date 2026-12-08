@@ -109,3 +109,77 @@ test('an agent can view any request with its history', function () {
             ->missing('serviceRequest.data.requester.email')
             ->has('serviceRequest.data.history', 1));
 });
+
+test('an agent can move a request through the lifecycle over HTTP', function () {
+    $agent = User::factory()->agent()->create();
+    $serviceRequest = ServiceRequest::factory()->create();
+
+    $this->actingAs($agent)
+        ->post(route('requests.transition', $serviceRequest), ['state' => 'in_progress'])
+        ->assertRedirect(route('requests.show', $serviceRequest));
+
+    expect($serviceRequest->fresh()->state)->toBe(RequestState::InProgress)
+        ->and($serviceRequest->fresh()->assigned_agent_id)->toBe($agent->id);
+});
+
+test('an invalid transition over HTTP returns a clear error', function () {
+    $serviceRequest = ServiceRequest::factory()->create();
+
+    $this->actingAs(User::factory()->agent()->create())
+        ->from(route('requests.show', $serviceRequest))
+        ->post(route('requests.transition', $serviceRequest), ['state' => 'closed'])
+        ->assertRedirect(route('requests.show', $serviceRequest))
+        ->assertSessionHasErrors(['state' => 'A request cannot move from New to Closed.']);
+
+    expect($serviceRequest->fresh()->state)->toBe(RequestState::New);
+});
+
+test('a missing hold reason over HTTP returns a note error', function () {
+    $serviceRequest = ServiceRequest::factory()->create(['state' => RequestState::InProgress]);
+
+    $this->actingAs(User::factory()->agent()->create())
+        ->post(route('requests.transition', $serviceRequest), ['state' => 'on_hold', 'note' => ''])
+        ->assertSessionHasErrors(['note' => 'A hold reason is required.']);
+});
+
+test('a requester cannot change the state of another requester\'s request', function () {
+    $serviceRequest = ServiceRequest::factory()->create(['state' => RequestState::Resolved]);
+
+    $this->actingAs(User::factory()->create())
+        ->post(route('requests.transition', $serviceRequest), ['state' => 'closed'])
+        ->assertForbidden();
+
+    expect($serviceRequest->fresh()->state)->toBe(RequestState::Resolved);
+});
+
+test('an agent can assign a request to themselves but a requester cannot', function () {
+    $agent = User::factory()->agent()->create();
+    $serviceRequest = ServiceRequest::factory()->create();
+
+    $this->actingAs($serviceRequest->requester)
+        ->post(route('requests.assign', $serviceRequest))
+        ->assertForbidden();
+
+    $this->actingAs($agent)
+        ->post(route('requests.assign', $serviceRequest))
+        ->assertRedirect(route('requests.show', $serviceRequest));
+
+    expect($serviceRequest->fresh()->assigned_agent_id)->toBe($agent->id);
+});
+
+test('the request page offers only the actions the user may take', function () {
+    $serviceRequest = ServiceRequest::factory()->create();
+
+    $this->actingAs(User::factory()->agent()->create())
+        ->get(route('requests.show', $serviceRequest))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('availableTransitions.0.value', 'in_progress')
+            ->has('availableTransitions', 1)
+            ->where('canAssignToSelf', true));
+
+    $this->actingAs($serviceRequest->requester)
+        ->get(route('requests.show', $serviceRequest))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('availableTransitions', 0)
+            ->where('canAssignToSelf', false));
+});

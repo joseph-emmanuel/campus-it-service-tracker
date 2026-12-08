@@ -145,3 +145,25 @@ test('a transition based on a stale state is rejected', function () {
     expect($serviceRequest->fresh()->state)->toBe(RequestState::OnHold)
         ->and($serviceRequest->histories()->count())->toBe(1);
 });
+
+test('available transitions follow the role and ownership rules', function () {
+    $serviceRequest = ServiceRequest::factory()->create(['state' => RequestState::Resolved]);
+
+    expect(collect($this->lifecycle->availableTransitions($serviceRequest, $serviceRequest->requester))->pluck('value')->all())
+        ->toBe(['closed', 'in_progress'])
+        ->and(collect($this->lifecycle->availableTransitions($serviceRequest, $this->agent))->pluck('value')->all())
+        ->toBe(['closed'])
+        ->and($this->lifecycle->availableTransitions($serviceRequest, User::factory()->create()))
+        ->toBe([]);
+});
+
+test('an agent can assign a request to themselves without changing its state', function () {
+    $serviceRequest = ServiceRequest::factory()->create();
+
+    $this->lifecycle->assign($serviceRequest, $this->agent);
+
+    expect($serviceRequest->fresh()->assigned_agent_id)->toBe($this->agent->id)
+        ->and($serviceRequest->fresh()->state)->toBe(RequestState::New)
+        ->and(fn () => $this->lifecycle->assign($serviceRequest, $serviceRequest->requester))
+        ->toThrow(AuthorizationException::class);
+});

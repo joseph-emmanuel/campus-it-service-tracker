@@ -11,6 +11,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::resource('requests', ServiceRequestController::class)
         ->only(['index', 'create', 'store', 'show'])
         ->parameters(['requests' => 'serviceRequest']);
+
+    Route::post('requests/{serviceRequest}/transition', [ServiceRequestController::class, 'transition'])
+        ->name('requests.transition');
+    Route::post('requests/{serviceRequest}/assign', [ServiceRequestController::class, 'assign'])
+        ->name('requests.assign');
 });
 
 require __DIR__.'/settings.php';
