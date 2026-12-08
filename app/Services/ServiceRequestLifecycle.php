@@ -3,9 +3,12 @@
 namespace App\Services;
 
 use App\Enums\RequestState;
+use App\Enums\UserRole;
 use App\Models\ServiceRequest;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The single place where service requests are created and change state.
@@ -13,6 +16,30 @@ use Illuminate\Support\Facades\DB;
  */
 class ServiceRequestLifecycle
 {
+    /**
+     * Allowed transitions: from state => to state => who may do it, and the
+     * error shown when a required note is missing (null if no note is required).
+     *
+     * @var array<string, array<string, array{roles: list<UserRole>, missingNoteError: string|null}>>
+     */
+    private const TRANSITIONS = [
+        RequestState::New->value => [
+            RequestState::InProgress->value => ['roles' => [UserRole::Agent], 'missingNoteError' => null],
+        ],
+        RequestState::InProgress->value => [
+            RequestState::OnHold->value => ['roles' => [UserRole::Agent], 'missingNoteError' => 'A hold reason is required.'],
+            RequestState::Resolved->value => ['roles' => [UserRole::Agent], 'missingNoteError' => 'Resolution notes are required.'],
+        ],
+        RequestState::OnHold->value => [
+            RequestState::InProgress->value => ['roles' => [UserRole::Agent], 'missingNoteError' => null],
+        ],
+        RequestState::Resolved->value => [
+            RequestState::Closed->value => ['roles' => [UserRole::Requester, UserRole::Agent], 'missingNoteError' => null],
+            RequestState::InProgress->value => ['roles' => [UserRole::Requester], 'missingNoteError' => 'A reason for reopening is required.'],
+        ],
+        RequestState::Closed->value => [],
+    ];
+
     /**
      * Submit a new request and record its first history entry.
      *
@@ -31,5 +58,67 @@ class ServiceRequestLifecycle
 
             return $serviceRequest;
         });
+    }
+
+    /**
+     * Move a request to a new state, enforcing the lifecycle rules,
+     * and record the change in its history.
+     *
+     * @throws ValidationException when the transition is not allowed, a required note is missing,
+     *                             or the request was changed by someone else in the meantime
+     * @throws AuthorizationException when this user may not make this transition
+     */
+    public function transition(ServiceRequest $serviceRequest, User $user, RequestState $to, ?string $note = null): ServiceRequest
+    {
+        $from = $serviceRequest->state;
+        $rule = self::TRANSITIONS[$from->value][$to->value] ?? null;
+
+        if ($rule === null) {
+            throw ValidationException::withMessages([
+                'state' => $from === RequestState::Closed
+                    ? 'Closed requests are final and cannot be changed.'
+                    : "A request cannot move from {$from->label()} to {$to->label()}.",
+            ]);
+        }
+
+        $isOwner = $serviceRequest->requester_id === $user->id;
+
+        if (! in_array($user->role, $rule['roles'], true) || ($user->isRequester() && ! $isOwner)) {
+            throw new AuthorizationException("You are not allowed to move this request from {$from->label()} to {$to->label()}.");
+        }
+
+        $note = trim((string) $note) ?: null;
+
+        if ($rule['missingNoteError'] !== null && $note === null) {
+            throw ValidationException::withMessages(['note' => $rule['missingNoteError']]);
+        }
+
+        $changes = ['state' => $to->value, 'updated_at' => now()];
+
+        if ($from === RequestState::New && $serviceRequest->assigned_agent_id === null) {
+            $changes['assigned_agent_id'] = $user->id;
+        }
+
+        DB::transaction(function () use ($serviceRequest, $user, $from, $to, $note, $changes): void {
+            // Only update if the state is still what we read; otherwise someone else got there first.
+            $updated = ServiceRequest::whereKey($serviceRequest->id)
+                ->where('state', $from->value)
+                ->update($changes);
+
+            if ($updated === 0) {
+                throw ValidationException::withMessages([
+                    'state' => 'This request was changed by someone else. Please refresh and try again.',
+                ]);
+            }
+
+            $serviceRequest->histories()->create([
+                'changed_by_id' => $user->id,
+                'previous_state' => $from,
+                'new_state' => $to,
+                'note' => $note,
+            ]);
+        });
+
+        return $serviceRequest->refresh();
     }
 }
