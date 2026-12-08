@@ -5,8 +5,10 @@ namespace App\Models;
 use App\Enums\RequestCategory;
 use App\Enums\RequestPriority;
 use App\Enums\RequestState;
+use Database\Factories\ServiceRequestFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -31,6 +33,9 @@ use Illuminate\Support\Carbon;
 #[Fillable(['title', 'description', 'category', 'priority'])]
 class ServiceRequest extends Model
 {
+    /** @use HasFactory<ServiceRequestFactory> */
+    use HasFactory;
+
     /**
      * Matches the database default, so a newly created model has its state in memory.
      *
