@@ -7,6 +7,8 @@ use App\Enums\RequestPriority;
 use App\Enums\RequestState;
 use Database\Factories\ServiceRequestFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -67,6 +69,20 @@ class ServiceRequest extends Model
     protected function number(): Attribute
     {
         return Attribute::make(get: fn (): string => sprintf('REQ-%06d', $this->id));
+    }
+
+    /**
+     * Limit a query to the requests this user may see:
+     * agents see every request, requesters only their own.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function visibleTo(Builder $query, User $user): void
+    {
+        if (! $user->isAgent()) {
+            $query->whereBelongsTo($user, 'requester');
+        }
     }
 
     /**

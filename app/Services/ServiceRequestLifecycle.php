@@ -43,7 +43,7 @@ class ServiceRequestLifecycle
     /**
      * Submit a new request and record its first history entry.
      *
-     * @param  array{title: string, description: string, category: string, priority: string}  $data
+     * @param  array<string, mixed>  $data  attributes already validated by StoreServiceRequestRequest
      */
     public function create(User $requester, array $data): ServiceRequest
     {
