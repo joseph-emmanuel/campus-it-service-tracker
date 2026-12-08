@@ -1,6 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
-import Heading from '@/components/heading';
 import { PriorityBadge } from '@/components/service-requests/priority-badge';
 import { StateBadge } from '@/components/service-requests/state-badge';
 import { Button } from '@/components/ui/button';
@@ -31,14 +30,16 @@ export default function ServiceRequestIndex({
 
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <Heading
-                        title="Service requests"
-                        description={
-                            canCreate
+                    <header className="space-y-0.5">
+                        <h1 className="text-xl font-semibold tracking-tight">
+                            Service requests
+                        </h1>
+                        <p className="text-sm text-muted-foreground">
+                            {canCreate
                                 ? 'Requests you have submitted to IT.'
-                                : 'All requests submitted by campus users.'
-                        }
-                    />
+                                : 'All requests submitted by campus users.'}
+                        </p>
+                    </header>
                     {canCreate && (
                         <Button asChild className="min-h-11 sm:min-h-9">
                             <Link href={create()}>

@@ -1,6 +1,5 @@
 import { Form, Head, Link } from '@inertiajs/react';
 import ServiceRequestController from '@/actions/App/Http/Controllers/ServiceRequestController';
-import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,10 +39,14 @@ export default function ServiceRequestCreate({
             <Head title="New request" />
 
             <div className="flex w-full max-w-2xl flex-col gap-6 p-4 md:p-6">
-                <Heading
-                    title="New service request"
-                    description="Tell IT what you need. All fields are required."
-                />
+                <header className="space-y-0.5">
+                    <h1 className="text-xl font-semibold tracking-tight">
+                        New service request
+                    </h1>
+                    <p className="text-sm text-muted-foreground">
+                        Tell IT what you need. All fields are required.
+                    </p>
+                </header>
 
                 <Form
                     {...ServiceRequestController.store.form()}
