@@ -6,7 +6,8 @@ use Illuminate\Support\Facades\Route;
 Route::inertia('/', 'welcome')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    // The starter kit's post-login destination; the request list is our home page.
+    Route::redirect('dashboard', 'requests')->name('dashboard');
 
     Route::resource('requests', ServiceRequestController::class)
         ->only(['index', 'create', 'store', 'show'])
